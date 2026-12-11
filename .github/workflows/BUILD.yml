@@ -1,0 +1,130 @@
+name: Build TWRP 12.1 - Supra M845G
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_branch:
+        description: "TWRP minimal manifest branch"
+        required: true
+        default: "twrp-12.1"
+        type: string
+      build_target:
+        description: "Image target"
+        required: true
+        default: "recovery"
+        type: choice
+        options:
+          - recovery
+
+concurrency:
+  group: twrp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+
+    steps:
+      - name: Maximize build space
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 4096
+          temp-reserve-mb: 1024
+          swap-size-mb: 4096
+          remove-dotnet: "true"
+          remove-android: "true"
+          remove-haskell: "true"
+          remove-codeql: "true"
+          remove-docker-images: "true"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show disk space
+        run: df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+            git gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev \
+            lib32z1-dev libelf-dev liblz4-tool libncurses-dev libsdl1.2-dev \
+            libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool \
+            squashfs-tools xsltproc zip zlib1g-dev python3 python-is-python3
+
+      - name: Set up Java 11
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "11"
+
+      - name: Install repo
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo > "$HOME/bin/repo"
+          chmod a+x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Configure git
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Init TWRP manifest
+        env:
+          MANIFEST_BRANCH: ${{ inputs.manifest_branch }}
+        run: |
+          mkdir -p twrp
+          cd twrp
+          repo init --depth=1 \
+            -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
+            -b "$MANIFEST_BRANCH"
+
+      - name: Sync TWRP
+        run: |
+          cd twrp
+          repo sync -c -j"$(nproc)" --force-sync --no-clone-bundle --no-tags
+
+      - name: Copy device tree
+        run: |
+          if [ -f "$GITHUB_WORKSPACE/device/supra/m845g/BoardConfig.mk" ]; then
+            SRC="$GITHUB_WORKSPACE/device/supra/m845g"
+          elif [ -f "$GITHUB_WORKSPACE/BoardConfig.mk" ]; then
+            SRC="$GITHUB_WORKSPACE"
+          else
+            echo "::error::device tree not found"
+            exit 1
+          fi
+          mkdir -p twrp/device/supra
+          cp -a "$SRC" twrp/device/supra/m845g
+          ls -l twrp/device/supra/m845g
+
+      - name: Build
+        env:
+          BUILD_TARGET: ${{ inputs.build_target }}
+        run: |
+          cd twrp
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export LC_ALL=C
+          . build/envsetup.sh
+          lunch twrp_m845g-eng
+          mka "${BUILD_TARGET}image"
+
+      - name: Verify image
+        run: |
+          IMG="twrp/out/target/product/m845g/${{ inputs.build_target }}.img"
+          test -f "$IMG"
+          ls -lh "$IMG"
+          sha256sum "$IMG" | tee recovery.sha256
+
+      - name: Upload recovery image
+        uses: actions/upload-artifact@v4
+        with:
+          name: twrp-${{ inputs.build_target }}-${{ github.run_number }}
+          path: |
+            twrp/out/target/product/m845g/${{ inputs.build_target }}.img
+            recovery.sha256
+          if-no-files-found: error
+          retention-days: 30
