@@ -1,5 +1,71 @@
 # TWRP 12.1 device tree — Supra M845G (MT6589)
 
+This is a **source-only** device tree. Do not build it from this folder; copy
+it into a TWRP 12.1 source tree and build there.
+
+## Copy into TWRP
+
+```sh
+cp -a device/supra/m845g <twrp-tree>/device/supra/m845g
+```
+
+## Kernel
+
+Replace the placeholder:
+
+```text
+prebuilt/zImage-dtb
+```
+
+with the final ACK 6.6 kernel:
+
+```text
+/home/melek/mt6589-ack/ack-6.6/out/supra_m845g/zImage-dtb
+```
+
+`zImage-dtb` is the ARM32 `zImage` with `mt6589-supra-m845g.dtb` appended.
+The kernel command line used by LK is:
+
+```text
+console=tty0 clk_ignore_unused printk.always_kmsg_dump=1 log_buf_len=16M
+androidboot.hardware=mt6589 androidboot.selinux=permissive
+```
+
+## Android boot header
+
+The kernel blob is **not** flashed raw. TWRP's `mkbootimg` wraps it together
+with the recovery ramdisk in a legacy v0 Android boot image. These values match
+the stock `boot.img` / `recovery.img`:
+
+| Header field | Value |
+|---|---|
+| magic | `ANDROID!` |
+| kernel_addr | `0x10008000` |
+| ramdisk_addr | `0x11000000` |
+| second_addr | `0x10f00000` |
+| tags_addr | `0x10000100` |
+| page_size | `2048` |
+| header_version | `0` |
+
+`BoardConfig.mk` sets them through:
+
+```make
+BOARD_KERNEL_BASE := 0x10000000
+BOARD_KERNEL_OFFSET := 0x00008000
+BOARD_RAMDISK_OFFSET := 0x01000000
+BOARD_SECOND_OFFSET := 0x00f00000
+BOARD_TAGS_OFFSET := 0x00000100
+BOARD_BOOT_HEADER_VERSION := 0
+```
+
+Verify a built image with:
+
+```sh
+python3 device/supra/m845g/tools/check_bootimg.py recovery.img
+```
+
+The DTB lives inside `zImage-dtb`. MT6589 has no separate `dtbo` partition, so
+no standalone DTB/DTBO image is flashed.
 
 ## Build (manual)
 
