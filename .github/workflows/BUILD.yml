@@ -113,6 +113,21 @@ jobs:
           cd twrp
           repo sync -c -j"$(nproc)" --force-sync --no-clone-bundle --no-tags
 
+      - name: Patch recovery vendor handling
+        run: |
+          set -e
+          PRE=twrp/bootable/recovery/prebuilt/Android.mk
+          if grep -q 'TARGET_RECOVERY_ROOT_OUT)/vendor/etc/selinux' "$PRE"; then
+            sed -i 's|$(TARGET_RECOVERY_ROOT_OUT)/vendor/etc/selinux|$(TARGET_RECOVERY_ROOT_OUT)/$(TARGET_COPY_OUT_VENDOR)/etc/selinux|g' "$PRE"
+          fi
+          grep -n 'TARGET_COPY_OUT_VENDOR' "$PRE" | head -5
+
+          MK=twrp/build/make/core/Makefile
+          if grep -q 'rsync -a --exclude=sdcard' "$MK"; then
+            sed -i 's/rsync -a --exclude=sdcard/rsync -a --exclude=sdcard --exclude=vendor/' "$MK"
+          fi
+          grep -n -- '--exclude=vendor' "$MK" | head -5
+
       - name: Copy device tree
         run: |
           mkdir -p twrp/device/supra
