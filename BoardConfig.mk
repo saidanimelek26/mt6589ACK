@@ -12,6 +12,7 @@ TARGET_OTA_ASSERT_DEVICE := hycx,m845g,SUPRA_M845G
 
 TARGET_NO_BOOTLOADER := true
 TARGET_NO_RADIOIMAGE := true
+TARGET_COPY_OUT_VENDOR := system/vendor
 
 TARGET_PREBUILT_KERNEL := $(DEVICE_PATH)/prebuilt/zImage-dtb
 BOARD_KERNEL_CMDLINE := console=tty0 clk_ignore_unused printk.always_kmsg_dump=1 log_buf_len=16M androidboot.hardware=mt6589 androidboot.selinux=permissive
