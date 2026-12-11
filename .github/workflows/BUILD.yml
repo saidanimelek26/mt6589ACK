@@ -134,7 +134,7 @@ jobs:
           . build/envsetup.sh
           lunch twrp_m845g-eng
           set -o pipefail
-          timeout 350m mka "${BUILD_TARGET}image" 2>&1 | tee ../build.log
+          timeout 350m make -j"$(nproc)" "${BUILD_TARGET}image" 2>&1 | tee ../build.log
 
       - name: Upload build log
         if: always()
