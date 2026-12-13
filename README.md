@@ -1,156 +1,130 @@
-# TWRP 12.1 device tree — Supra M845G (MT6589)
+# TWRP 12.1 device tree: Supra M845G (MT6589)
 
-This is a **source-only** device tree. Do not build it from this folder; copy
-it into a TWRP 12.1 source tree and build there.
+Recovery device tree for the Supra M845G tablet: a MT6589 board with 1 GiB of
+RAM, an 8 GiB eMMC and a 7.9 inch 768x1024 DSI panel driven by an AUO
+B079XAT02.  TWRP 12.1 is built against the Android Common Kernel 6.6 port
+kept in
+[saidainimelek26/mt6589-ack-6.6](https://github.com/saidanimelek26/mt6589-ack-6.6).
 
-## Copy into TWRP
+## State
+
+| Function | State |
+|---|---|
+| Boot, display, minui UI | works |
+| Goodix GT911 touch | works |
+| Mount system, cache and data | works |
+| Format and wipe | works |
+| Reboot and power off | works |
+| USB adb gadget | binds; host enumeration not confirmed |
+| MTP | not implemented in the kernel |
+| Battery percentage, charging UI | no `power_supply` driver |
+| Brightness control | panel accepts BLS writes, no visible change |
+
+The kernel keeps the framebuffer that the bootloader left at `0xbf800000`, so
+recovery does not reinitialise the display.  `recovery.sh` unbinds the
+framebuffer console before TWRP starts, which keeps minui single-buffered.
+
+## Build
+
+The tree expects to live at `device/supra/m845g` inside a TWRP 12.1 minimal
+manifest source tree:
 
 ```sh
-cp -a device/supra/m845g <twrp-tree>/device/supra/m845g
+repo init -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp -b twrp-12.1
+repo sync -c -j4 --no-clone-bundle --no-tags
+cp -a <this tree> device/supra/m845g
+. build/envsetup.sh
+lunch twrp_m845g-eng
+mka recoveryimage
 ```
+
+The image is written to `out/target/product/m845g/recovery.img`.
+
+`.github/workflows/BUILD.yml` performs the same steps on GitHub Actions and
+uploads `recovery.img` as a workflow artifact.  It runs from *Actions* against
+this repository with `workflow_dispatch`.
 
 ## Kernel
 
-Replace the placeholder:
+`prebuilt/zImage-dtb` is the ARM32 `zImage` with `mt6589-supra-m845g.dtb`
+appended.  To rebuild it and install it here:
 
-```text
-prebuilt/zImage-dtb
+```sh
+cd mt6589-ack-6.6
+INSTALL_TWRP=1 ./build-supra.sh
 ```
 
-with the final ACK 6.6 kernel:
+The kernel provides the pieces recovery depends on:
 
-```text
-/home/melek/mt6589-ack/ack-6.6/out/supra_m845g/zImage-dtb
-```
+- `simple-framebuffer` on the memory left by the bootloader;
+- Goodix GT911 on I2C0, address `0x5d`, interrupt GPIO124, reset GPIO140;
+- MUSB with the vendor endpoint and FIFO layout;
+- the BLS backlight and the MT6320 PMIC;
+- the MediaTek watchdog, which makes `reboot` work;
+- `block/partitions/mtk_fixed.c`, which publishes the partition table below.
 
-`zImage-dtb` is the ARM32 `zImage` with `mt6589-supra-m845g.dtb` appended.
-The kernel command line used by LK is:
+## Boot image
 
-```text
-console=tty0 clk_ignore_unused printk.always_kmsg_dump=1 log_buf_len=16M
-androidboot.hardware=mt6589 androidboot.selinux=permissive
-```
+`mkbootimg` wraps the kernel and the recovery ramdisk in a legacy v0 Android
+boot image.  These values match the stock images:
 
-## Android boot header
-
-The kernel blob is **not** flashed raw. TWRP's `mkbootimg` wraps it together
-with the recovery ramdisk in a legacy v0 Android boot image. These values match
-the stock `boot.img` / `recovery.img`:
-
-| Header field | Value |
+| Field | Value |
 |---|---|
 | magic | `ANDROID!` |
 | kernel_addr | `0x10008000` |
 | ramdisk_addr | `0x11000000` |
 | second_addr | `0x10f00000` |
 | tags_addr | `0x10000100` |
-| page_size | `2048` |
-| header_version | `0` |
+| page size | `2048` |
+| header version | `0` |
 
-`BoardConfig.mk` sets them through:
-
-```make
-BOARD_KERNEL_BASE := 0x10000000
-BOARD_KERNEL_OFFSET := 0x00008000
-BOARD_RAMDISK_OFFSET := 0x01000000
-BOARD_SECOND_OFFSET := 0x00f00000
-BOARD_TAGS_OFFSET := 0x00000100
-BOARD_BOOT_HEADER_VERSION := 0
-```
-
-Verify a built image with:
-
-```sh
-python3 device/supra/m845g/tools/check_bootimg.py recovery.img
-```
-
-The DTB lives inside `zImage-dtb`. MT6589 has no separate `dtbo` partition, so
-no standalone DTB/DTBO image is flashed.
-
-## Build (manual)
-
-Use the TWRP 12.1 minimal manifest, for example:
-
-```sh
-repo init -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp -b twrp-12.1
-repo sync -c -j2 --no-clone-bundle --no-tags
-```
-
-Then:
-
-```sh
-. build/envsetup.sh
-lunch twrp_m845g-eng
-mka recoveryimage
-```
-
-This tree is 32-bit ARM only:
-
-```text
-TARGET_ARCH=arm
-TARGET_CPU_ABI=armeabi-v7a
-TARGET_IS_64_BIT=false
-TARGET_USES_64_BIT_BINDER=false
-```
+`tools/check_bootimg.py recovery.img` verifies a built image.
 
 ## Partition layout
 
-The kernel DTS now uses a **100 MiB RECOVERY** partition (`0x6400000`).
-RECOVERY stays in its original slot and every later partition was shifted by
-94 MiB, so the Linux device numbers are unchanged:
+The MTK table sits at `0xC00000` and is not MBR or GPT, so the kernel
+publishes a fixed table.  The numbering is unchanged for every partition
+before ANDROID; RECOVERY was enlarged from the stock 6 MiB to 100 MiB and
+ANDROID was reduced to 650 MiB to make room.
 
-| Partition | Device | TWRP mount | Offset | Size |
+| # | Name | Offset | Size | TWRP mount |
 |---|---|---|---|---|
-| BOOTIMG | `/dev/block/mmcblk0p11` | `/boot` | `0x02d80000` | 6 MiB |
-| RECOVERY | `/dev/block/mmcblk0p12` | `/recovery` | `0x03380000` | 100 MiB |
-| SEC_RO | `/dev/block/mmcblk0p13` | — | `0x09780000` | 6 MiB |
-| MISC | `/dev/block/mmcblk0p14` | `/misc` | `0x09d80000` | 512 KiB |
-| LOGO | `/dev/block/mmcblk0p15` | — | `0x09e00000` | 3 MiB |
-| EBR2 | `/dev/block/mmcblk0p16` | — | `0x0a100000` | 512 KiB |
-| EXPDB | `/dev/block/mmcblk0p17` | — | `0x0a180000` | 10 MiB |
-| ANDSYSIMG | `/dev/block/mmcblk0p18` | `/system` | `0x0ab80000` | 650 MiB |
-| CACHE | `/dev/block/mmcblk0p19` | `/cache` | `0x33580000` | 126 MiB |
-| USRDATA | `/dev/block/mmcblk0p20` | `/data` | `0x3b380000` | 1 GiB |
-| SD card | `/dev/block/mmcblk1p1` | `/external_sd` | — | — |
+| 11 | BOOTIMG | `0x02d80000` | 6 MiB | `/boot` |
+| 14 | MISC | `0x03f80000` | 512 KiB | `/misc` |
+| 18 | ANDROID | `0x04d80000` | 650 MiB | `/system` |
+| 19 | RECOVERY | `0x2d780000` | 100 MiB | `/recovery` |
+| 20 | CACHE | `0x33b80000` | 26 MiB | `/cache` |
+| 21 | USRDATA | `0x35580000` | 1 GiB | `/data` |
+| 22 | FAT | `0x75580000` | rest of the eMMC | not mounted |
 
-`BOARD_RECOVERYIMAGE_PARTITION_SIZE` is already set to `0x6400000`.
+Partition 12, `RECOVERY_OLD`, is the stock 6 MiB recovery slot and is unused.
+The FAT partition belongs to the stock Android installation; TWRP uses
+`/data/media` for internal storage and leaves it alone.  A microSD card is
+mounted at `/external_sd` when present.
 
-The new SP Flash Tool scatter, PMT images and flashing steps are in:
+This layout only exists because the kernel parser defines it.  Flashing with
+SP Flash Tool requires a scatter file and PMT that describe the same offsets;
+a stock scatter points at the old RECOVERY, CACHE and USRDATA positions.
 
-```text
-mt6589-ack/repartition/
+## Bootloader
+
+Recovery is started by NOVA LK
+([saidainimelek26/nova-lk-mt6589](https://github.com/saidanimelek26/nova-lk-mt6589)),
+built with:
+
+```make
+MTK_NOVA_BOOT_MENU := yes
 ```
 
-Flashing the new layout moves ANDSYSIMG/CACHE/USRDATA, so the stock
-`system.img`, `cache.img` and `userdata.img` must be reflashed after the PMT is
-updated (a full data wipe is required). Backup NVRAM before repartitioning.
+LK must leave the watchdog disabled when it hands over to the kernel.  The
+kernel takes longer than LK's 10 s watchdog timeout to probe its own watchdog
+driver, and recovery would reset before the UI appears.
 
-## Touch
+## Flashing
 
-The kernel DTS enables Goodix GT911 on I2C0:
+`recovery.img` is written to the RECOVERY partition (`/dev/block/mmcblk0p19`,
+offset `0x2d780000`, 100 MiB).  The boot image is a normal `ANDROID!` image
+with no MTK header.
 
-```text
-reg = <0x5d>
-irq-gpios   = <&pio 124 GPIO_ACTIVE_LOW>
-reset-gpios = <&pio 140 GPIO_ACTIVE_LOW>
-```
-
-If the panel answers at `0x14`, change `reg` to `<0x14>` in:
-
-```text
-arch/arm/boot/dts/mediatek/mt6589-supra-m845g.dts
-```
-
-## Display
-
-LK leaves the 768x1024 RGB565 framebuffer at `0xbf800000`. The kernel uses
-`simple-framebuffer`; TWRP renders through fbdev. The selected theme is
-`portrait_hdpi`. If the UI is scaled incorrectly, try `portrait_mdpi` or
-`landscape` in `BoardConfig.mk`.
-
-## Kernel status
-
-- eMMC, USB, I2C, PMIC MT6320, clocks, pinctrl, GT911, simplefb, pstore: enabled.
-- MT6589 power domains (`spm`) are disabled in the DTS until ACK 6.6 gets
-  MT6589 pm-domain data.
-- MT6589 DRM/DSI, modem, camera, GPU: not enabled.
+Never write the preloader partition, and keep a copy of NVRAM before changing
+the partition table.

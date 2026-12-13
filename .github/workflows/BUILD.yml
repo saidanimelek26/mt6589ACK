@@ -166,6 +166,7 @@ jobs:
           IMG="twrp/out/target/product/m845g/${{ inputs.build_target }}.img"
           test -f "$IMG"
           ls -lh "$IMG"
+          python3 "twrp/device/supra/m845g/tools/check_bootimg.py" "$IMG"
           sha256sum "$IMG" | tee recovery.sha256
 
       - name: Upload recovery image

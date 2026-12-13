@@ -1,4 +1,7 @@
 on early-init
+    # libcutils uses memfd only when vndk >= 29 and sys.use_memfd is set
+    setprop ro.vndk.version 31
+    setprop sys.use_memfd true
     setprop ro.hardware mt6589
     setprop ro.product.device hycx
     setprop ro.product.model "SUPRA M845G"
@@ -6,12 +9,33 @@ on early-init
     setprop ro.recovery.ui.theme portrait_hdpi
 
 on init
+    mkdir /dev/graphics 0755
+    symlink /dev/fb0 /dev/graphics/fb0
+
     symlink /dev/block/mmcblk0p11 /dev/block/by-name/boot
-    symlink /dev/block/mmcblk0p12 /dev/block/by-name/recovery
+    symlink /dev/block/mmcblk0p19 /dev/block/by-name/recovery
     symlink /dev/block/mmcblk0p14 /dev/block/by-name/misc
     symlink /dev/block/mmcblk0p18 /dev/block/by-name/system
-    symlink /dev/block/mmcblk0p19 /dev/block/by-name/cache
-    symlink /dev/block/mmcblk0p20 /dev/block/by-name/userdata
+    symlink /dev/block/mmcblk0p20 /dev/block/by-name/cache
+    symlink /dev/block/mmcblk0p21 /dev/block/by-name/userdata
 
 on boot
     write /sys/class/leds/lcd-backlight/brightness 128
+
+# TWRP switches sys.usb.config to mtp,adb after boot.  The kernel has no MTP
+# function, and the "none" handler unbinds the UDC, so bind the adb function
+# again instead of losing USB.
+on property:sys.usb.config=mtp,adb && property:sys.usb.configfs=1
+    write /config/usb_gadget/g1/idProduct 0xD001
+    write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "adb"
+    symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1
+    write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+    setprop sys.usb.config adb
+    setprop sys.usb.state adb
+    start adbd
+
+on property:sys.usb.config=mass_storage,adb && property:sys.usb.configfs=1
+    setprop sys.usb.config adb
+
+on property:sys.usb.config=none && property:sys.usb.configfs=1
+    setprop sys.usb.config adb

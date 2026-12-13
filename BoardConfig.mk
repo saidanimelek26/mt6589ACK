@@ -50,6 +50,9 @@ TW_INCLUDE_FBE := false
 TW_USE_TOOLBOX := true
 TW_MAX_BRIGHTNESS := 255
 TW_DEFAULT_BRIGHTNESS := 128
+# The kernel has no power_supply or thermal driver.
+TW_NO_BATT_PERCENT := true
+TW_NO_CPU_TEMP := true
 TW_BRIGHTNESS_PATH := "/sys/class/leds/lcd-backlight/brightness"
 TW_INTERNAL_STORAGE_PATH := "/data/media"
 TW_INTERNAL_STORAGE_MOUNT_POINT := "data"

@@ -1,0 +1,8 @@
+on boot
+
+# Recovery is started through a wrapper so that the vtconsole handover and
+# the USB configuration can be fixed before the UI comes up.
+service recovery /system/bin/sh /recovery.sh
+    socket recovery stream 422 system system
+    seclabel u:r:recovery:s0
+    console
